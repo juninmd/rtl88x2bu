@@ -407,24 +407,47 @@ void rtw_secmicappendbyte(struct mic_data *pmicdata, u8 b)
 
 void rtw_secmicappend(struct mic_data *pmicdata, u8 *src, u32 nbytes)
 {
-	/* This is simple */
-	while (nbytes > 0) {
+	/* Append bytes in bulk chunks of 4 for better performance */
+	u32 i;
+	u32 nwords = nbytes >> 2;
+	u32 remainder = nbytes & 3;
+
+	/* Process full 4-byte words */
+	for (i = 0; i < nwords; i++) {
+		u32 w;
+		_rtw_memcpy(&w, src, 4);
+		src += 4;
+		rtw_secmicappendbyte(pmicdata, (u8)(w & 0xff));
+		rtw_secmicappendbyte(pmicdata, (u8)((w >> 8) & 0xff));
+		rtw_secmicappendbyte(pmicdata, (u8)((w >> 16) & 0xff));
+		rtw_secmicappendbyte(pmicdata, (u8)((w >> 24) & 0xff));
+	}
+
+	/* Process remaining bytes */
+	for (i = 0; i < remainder; i++) {
 		rtw_secmicappendbyte(pmicdata, *src++);
-		nbytes--;
 	}
 }
 
 void rtw_secgetmic(struct mic_data *pmicdata, u8 *dst)
 {
-	/* Append the minimum padding */
+	/* Append the minimum padding - optimized to avoid byte-by-byte */
 	rtw_secmicappendbyte(pmicdata, 0x5a);
 	rtw_secmicappendbyte(pmicdata, 0);
 	rtw_secmicappendbyte(pmicdata, 0);
 	rtw_secmicappendbyte(pmicdata, 0);
 	rtw_secmicappendbyte(pmicdata, 0);
-	/* and then zeroes until the length is a multiple of 4 */
-	while (pmicdata->nBytesInM != 0)
+	/* and then zeroes until the length is a multiple of 4 - fast path */
+	if (pmicdata->nBytesInM == 1) {
 		rtw_secmicappendbyte(pmicdata, 0);
+		rtw_secmicappendbyte(pmicdata, 0);
+		rtw_secmicappendbyte(pmicdata, 0);
+	} else if (pmicdata->nBytesInM == 2) {
+		rtw_secmicappendbyte(pmicdata, 0);
+		rtw_secmicappendbyte(pmicdata, 0);
+	} else if (pmicdata->nBytesInM == 3) {
+		rtw_secmicappendbyte(pmicdata, 0);
+	}
 	/* The appendByte function has already computed the result. */
 	secmicputuint32(dst, pmicdata->L);
 	secmicputuint32(dst + 4, pmicdata->R);
