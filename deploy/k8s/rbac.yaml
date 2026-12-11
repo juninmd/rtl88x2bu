@@ -1,0 +1,43 @@
+# Least-privilege RBAC for the rtl88x2bu build pipeline.
+# - The builder ServiceAccount gets NO API permissions and its token is
+#   not mounted (automountServiceAccountToken: false in build-job.yaml):
+#   the build talks to no Kubernetes API.
+# - Only members of the rtl88x2bu-deployers group may create/inspect
+#   build Jobs in this namespace. Production install/load is a host
+#   admin step (./build.sh --install), never a cluster SA action.
+# All actions are recorded by the cluster audit log.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rtl88x2bu-builder
+  namespace: rtl88x2bu-build
+  labels:
+    app.kubernetes.io/name: rtl88x2bu-builder
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: rtl88x2bu-deployer
+  namespace: rtl88x2bu-build
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: rtl88x2bu-deployer
+  namespace: rtl88x2bu-build
+subjects:
+  - kind: Group
+    name: rtl88x2bu-deployers
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: Role
+  name: rtl88x2bu-deployer
+  apiGroup: rbac.authorization.k8s.io

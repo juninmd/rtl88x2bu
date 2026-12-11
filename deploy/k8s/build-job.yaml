@@ -1,0 +1,67 @@
+# Build-only Job: compiles the module as an unprivileged user and
+# emits the .ko + SBOM. It never runs DKMS install, never loads the
+# module, and needs no credentials, host paths, or privileges.
+# Pin the image digest before applying (placeholder rejected by
+# tools.supply_chain.validate_image_ref). Apply via the reviewed
+# GitOps PR for this repo -- not by ad-hoc manual edits; the Job spec
+# is immutable once created, so changes require delete + recreate,
+# which is audit-logged.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rtl88x2bu-build
+  namespace: rtl88x2bu-build
+  labels:
+    app.kubernetes.io/name: rtl88x2bu-build
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rtl88x2bu-build
+    spec:
+      serviceAccountName: rtl88x2bu-builder
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: build
+          # Replace placeholder digest with the real pinned digest:
+          image: docker.io/library/debian:bookworm-slim@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          command: ["./build-ci.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          volumeMounts:
+            - name: source
+              mountPath: /src
+              readOnly: true
+            - name: workspace
+              mountPath: /workspace
+      volumes:
+        - name: source
+          configMap:
+            name: rtl88x2bu-source
+        - name: workspace
+          emptyDir: {}

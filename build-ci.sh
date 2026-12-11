@@ -1,32 +1,38 @@
 #!/bin/bash
+# CI/Kubernetes build job entrypoint: BUILD ONLY, unprivileged.
+# This script never installs via DKMS and never loads the module;
+# installing/loading is a separate, verified host-admin step
+# (./build.sh --install / --load). See SECURITY.md and deploy/k8s/.
 set -euo pipefail
 
-# Source variables from environment or defaults
-VER="${PACKAGE_VERSION:-$(sed -En 's/^PACKAGE_VERSION="(.*)"/\1/p' /tmp/oc-XeWBqc/repo/dkms.conf)}"
-DRV_NAME=rtl88x2bu
+SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SRC_DIR"
 
-echo "Starting CI/CD build for ${DRV_NAME} v${VER}"
-
-# Verify root privileges
-if [ "$(id -u)" != "0" ]; then
-    echo "ERROR: Root privileges required" >&2
+if [ "$(id -u)" -eq 0 ]; then
+    echo "error: CI build must run unprivileged (runAsNonRoot)." >&2
+    echo "Refusing to compile as root in the build container." >&2
     exit 1
 fi
 
-# Execute build steps
-echo "Syncing source to /usr/src/${DRV_NAME}-${VER}"
-rsync -rh /tmp/oc-XeWBqc/repo/ /usr/src/"${DRV_NAME}"-"${VER}"
+echo "==> Verifying source integrity (SHA256SUMS)"
+python3 -m tools.manifest verify
 
-echo "Adding module to DKMS"
-dkms add -m "${DRV_NAME}" -v "${VER}" 2>/dev/null || true
+echo "==> Checking pinned build dependencies"
+python3 -m tools.supply_chain check-deps dependencies.lock
 
-echo "Building module with DKMS"
-dkms build -m "${DRV_NAME}" -v "${VER}"
+echo "==> Compiling (unprivileged)"
+make -j"$(nproc 2>/dev/null || echo 1)"
 
-echo "Installing module with DKMS"
-dkms install -m "${DRV_NAME}" -v "${VER}"
+test -n "$(echo ./*.ko)" || { echo "error: no .ko produced" >&2; exit 1; }
 
-echo "Loading module"
-sudo modprobe 88x2bu
+echo "==> Generating SBOM (sbom.cdx.json)"
+if python3 -m tools.supply_chain sbom --installed \
+        --output sbom.cdx.json 2>/dev/null; then
+    echo "SBOM generated from installed packages"
+else
+    python3 -m tools.supply_chain sbom --output sbom.cdx.json
+fi
 
-echo "CI/CD build completed successfully"
+echo "==> Artifact checksums"
+sha256sum ./*.ko
+echo "CI build completed successfully (build-only; nothing installed)"
