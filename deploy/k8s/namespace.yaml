@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: rtl88x2bu-build
+  labels:
+    # Built artifacts only: this namespace never installs or loads
+    # kernel modules and is never used for hardware tests.
+    app.kubernetes.io/name: rtl88x2bu-build
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

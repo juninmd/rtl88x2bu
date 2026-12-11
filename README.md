@@ -7,7 +7,7 @@ Confere se é esse o aparelho
 lsusb -v -d 0bda:b812
 ```
 
-Instala o básico
+Instala o básico (versões pinadas em `dependencies.lock`)
 ```bash
 sudo apt-get install build-essential dkms git
 ```
@@ -15,16 +15,33 @@ sudo apt-get install build-essential dkms git
 Clona esse repositório
 ```bash
 git clone https://github.com/juninmd/rtl88x2bu.git
+cd rtl88x2bu
 ```
 
-Entra no repo
+Verifica a integridade do código-fonte **antes** de compilar/instalar
+(checksums SHA-256; publicação/GPG e Secure Boot em `SECURITY.md`)
 ```bash
-cd rtl88x2bu
-sudo make
-sudo make install
-sudo modprobe 88x2bu
+./verify.sh
+```
+
+Compila **sem privilégios** — nunca compile como root
+```bash
+./build.sh
+```
+
+Instala via DKMS (o sudo é usado só nos passos de rsync/dkms, e somente
+após a verificação de checksums) e carrega o módulo
+```bash
+./build.sh --install
+RTL88X2BU_HW_TEST=1 RTL88X2BU_ISOLATED_ENV=1 ./build.sh --load
 ```
 E é isso, tá com a internet ON
+
+> **Secure Boot:** com Secure Boot habilitado o kernel rejeita módulos
+> não assinados. Assine o módulo e inscreva uma chave MOK — não
+> desabilite o Secure Boot. Passo a passo em `SECURITY.md` §4.
+> **Testes de hardware:** só em host/VM de teste isolado e descartável,
+> nunca em produção ou host compartilhado (`SECURITY.md` §6).
 
 Créditos:
 https://www.youtube.com/watch?v=NGbaeZqZoc8&list=LL&index=1&t=79s
@@ -35,39 +52,51 @@ https://www.youtube.com/watch?v=NGbaeZqZoc8&list=LL&index=1&t=79s
 
 > **IMPORTANT:** GitHub Actions are **PROHIBITED** by the execution policy.
 > All automated builds and deployments must be triggered via the central
-> Kubernetes orchestrator (CronJob/Job), not GitHub Actions.
+> Kubernetes orchestrator (Job), not GitHub Actions.
 > `on: schedule:` and `cron:` triggers are strictly forbidden.
 
 ## CI/CD Stages (Executed via K8s Job)
 
-The following pipeline stages are executed by a Kubernetes Job using
-the `sudo ./build.sh` command within the appropriate container environment.
+The pipeline runs as a **build-only, unprivileged** Kubernetes Job
+(`deploy/k8s/build-job.yaml`): non-root user, no privilege escalation,
+dropped capabilities, read-only root filesystem, no mounted service
+account token, and no DKMS install or module load inside the cluster.
+The privileged install/load steps happen separately on the target
+host, only after checksum verification (`./build.sh --install`).
 
 ### 1. Build Stage
-Runs the build script to compile the kernel module and install via DKMS.
+Compiles the kernel module and emits the artifact checksums + SBOM.
 
 ```bash
-sudo ./build.sh
+./build-ci.sh
 ```
 
 ### 2. Test Stage
-Verification of build and module load success.
+Verification of build and integrity (module load is **not** done here).
 
 1.  Execute the build command above.
-2.  Verify module loaded: `lsmod | grep 88x2bu`
-3.  (Hardware dependent) Run functional tests on the device.
+2.  Run integrity + unit checks: `./scripts/check.sh`
+    (manifest verification, dependency pinning, SBOM freshness,
+    unit tests, secret/vulnerability scans when scanners are present).
+3.  (Hardware dependent, isolated host only) Load the module with
+    `./build.sh --load` and verify `lsmod | grep 88x2bu`.
 
 ### 3. Deployment Strategy
-- **Staging:** Not applicable via GitHub Actions. Use `kubectl apply` manually or via
-   a delegated K8s Job on the cluster.
-- **Production:** Manual approval required. No automated cron triggers.
+- **Staging/Production:** Changes ship through a reviewed GitOps PR
+  applying `deploy/k8s/` (RBAC: only the `rtl88x2bu-deployers` group
+  may create build Jobs; all actions are audit-logged). No ad-hoc
+  manual `kubectl apply` edits to live objects; Job specs are
+  immutable (recreate to change).
+- **Production approval:** Manual approval of the GitOps PR required.
+  No automated schedule triggers.
 
 ### 4. Rollback Capability
-Re-run the build script with a previous version tag if DKMS module management
-is needed.
+Rebuild the previous release tag, then on the host reinstall it with
+DKMS (`dkms remove rtl88x2bu/<version>` for the bad one) and verify
+with `lsmod` / `modinfo`.
 
 ### 5. Health Checks
-After `sudo modprobe 88x2bu`, verify:
+After `./build.sh --load` on the isolated test host, verify:
 ```bash
 lsmod | grep 88x2bu
 ip link show
@@ -80,18 +109,24 @@ ip link show
 
 ## Quality Gates
 
-- **Linting/Security:** Run `gitleaks` to scan for secrets/leaks.
-  ```bash
-  gitleaks protect --config .gitleaks.toml
-  ```
-- **Dependency Vulnerabilities:** Not applicable (no package manager deps in
-  traditional sense; check kernel module source for known CVEs).
+- **Source integrity:** `./verify.sh` (SHA-256 manifest) must pass
+  before any privileged step.
+- **Linting/Security:** Run `scripts/check.sh`; it runs `gitleaks`
+  (`gitleaks protect --config .gitleaks.toml`) and shellcheck when
+  present, and fails if `REQUIRE_EXTERNAL_SCANNERS=1` without them.
+- **Dependency Vulnerabilities:** `sbom.cdx.json` (CycloneDX, from the
+  pinned `dependencies.lock`) is scanned with trivy/grype when a
+  scanner is available; image refs must be pinned by digest.
+- **Unit tests:** `python3 -m unittest discover -s tests` covers the
+  manifest/SBOM/guard tooling in `tools/`.
 - **Code Formatting:** Adhere to standard C formatting conventions.
-- **Build Time:** Target < 10 minutes for `make` + DKMS `build` on a suitable host.
+- **Build Time:** Target < 10 minutes for unprivileged `make` + DKMS
+  `build` on a suitable host.
 
 ## Documentation
 
-- **README:** Updated with badge placeholders and CI/CD guidelines above.
+- **SECURITY.md:** integrity verification, signing/Secure Boot, SBOM,
+  RBAC guardrails, and isolated hardware testing.
 - **Environment Variables:** Refer to `dkms.conf` and `Makefile` for build
   configuration variables (CONFIG_RTL8822B, etc.).
 - **Contributing:** See `CONTRIBUTING.md` for full guidelines.

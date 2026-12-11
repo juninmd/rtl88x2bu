@@ -1,0 +1,10 @@
+# Pinned build dependencies: name<TAB>version-spec<TAB>ecosystem
+# Operator specs are minimum supported versions; exact versions are
+# recorded in sbom.cdx.json at build time (--installed). Floating
+# specs (latest, *) are rejected by tools.supply_chain check-deps.
+build-essential	>=12.9	debian
+dkms	>=2.8.4	debian
+git	>=2.30.2	debian
+kmod	>=29	debian
+python3	>=3.11	debian
+rsync	>=3.2.7	debian

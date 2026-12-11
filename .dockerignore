@@ -1,0 +1,9 @@
+.git
+__pycache__
+*.ko
+*.o
+*.mod
+*.cmd
+Module.symvers
+modules.order
+sbom.cdx.json

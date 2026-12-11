@@ -1,0 +1,20 @@
+# Default-deny networking for the build namespace. The build needs no
+# ingress and no egress beyond DNS (source is mounted read-only).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rtl88x2bu-build-deny-all
+  namespace: rtl88x2bu-build
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
