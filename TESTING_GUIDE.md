@@ -1,12 +1,27 @@
 # Automated Testing for Kernel Module
 
 ## Status
-This project is a Linux kernel driver. Traditional unit/integration/E2E tests
-(like Jest, Pytest, or Playwright) are **not applicable**.
+This project is a Linux kernel driver. Traditional end-to-end tests (like
+Jest, Pytest, or Playwright) are **not applicable** to the driver as a whole,
+but pure-CPU code that does not touch hardware can be tested on the host.
+
+## Host Unit Tests
+
+The Michael MIC (TKIP) implementation in `core/rtw_mic.c` has host tests that
+need no kernel headers or hardware:
+
+```bash
+CC=gcc ./tests/run_tests.sh      # or CC=clang, CC="zig cc"
+```
+
+The script builds with `-Wall -Wextra -Werror`, runs the correctness suite
+under ASan+UBSan, runs the optimized suite, and prints a microbenchmark of the
+batched append against the byte-at-a-time baseline. See
+`PERFORMANCE_AUDIT.md` for the measured numbers.
 
 ## Test Approach
 
-The primary "test" for this driver is **Build and Load Verification**.
+The primary "test" for the whole driver is **Build and Load Verification**.
 
 ### Automated CI Job Steps
 A Kubernetes Job should execute the following sequence:

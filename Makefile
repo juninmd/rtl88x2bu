@@ -2215,6 +2215,7 @@ endif
 
 rtk_core :=	core/rtw_cmd.o \
 		core/rtw_security.o \
+		core/rtw_mic.o \
 		core/rtw_debug.o \
 		core/rtw_io.o \
 		core/rtw_ioctl_query.o \

@@ -15,6 +15,7 @@
 #ifndef __RTW_SECURITY_H_
 #define __RTW_SECURITY_H_
 
+#include <rtw_mic.h>
 
 #define _NO_PRIVACY_		0x0
 #define _WEP40_				0x1
@@ -310,16 +311,6 @@ struct security_priv {
 	} while (0)
 
 
-#define ROL32(A, n)	(((A) << (n)) | (((A)>>(32-(n)))  & ((1UL << (n)) - 1)))
-#define ROR32(A, n)	ROL32((A), 32-(n))
-
-struct mic_data {
-	u32  K0, K1;         /* Key */
-	u32  L, R;           /* Current state */
-	u32  M;              /* Message accumulator (single word) */
-	u32     nBytesInM;      /*  # bytes in M */
-};
-
 extern const u32 Te0[256];
 extern const u32 Te1[256];
 extern const u32 Te2[256];
@@ -446,18 +437,6 @@ int aes_siv_encrypt(const u8 *key, const u8 *pw, size_t pwlen
 int aes_siv_decrypt(const u8 *key, const u8 *iv_crypt, size_t iv_c_len
 	, size_t num_elem, const u8 *addr[], const size_t *len, u8 *out);
 #endif
-void rtw_secmicsetkey(struct mic_data *pmicdata, u8 *key);
-void rtw_secmicappendbyte(struct mic_data *pmicdata, u8 b);
-void rtw_secmicappend(struct mic_data *pmicdata, u8 *src, u32 nBytes);
-void rtw_secgetmic(struct mic_data *pmicdata, u8 *dst);
-
-void rtw_seccalctkipmic(
-	u8 *key,
-	u8 *header,
-	u8 *data,
-	u32 data_len,
-	u8 *Miccode,
-	u8   priority);
 
 u32 rtw_aes_encrypt(_adapter *padapter, u8 *pxmitframe);
 u32 rtw_tkip_encrypt(_adapter *padapter, u8 *pxmitframe);
